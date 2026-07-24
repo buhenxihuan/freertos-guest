@@ -65,7 +65,7 @@ void vSetupTickInterrupt(void)
 
     next_deadline = read_cntvct() + timer_interval_counts;
 #if TIMER_PPI == 30
-    write_timer_tval(timer_interval_ns);
+    write_timer_tval(timer_interval_counts);
 #else
     write_timer_cval(next_deadline);
 #endif
@@ -79,7 +79,7 @@ void vClearTickInterrupt(void)
     if ((int64_t)(next_deadline - now) <= 0)
         next_deadline = now + timer_interval_counts;
 #if TIMER_PPI == 30
-    write_timer_tval(timer_interval_ns);
+    write_timer_tval(timer_interval_counts);
 #else
     write_timer_cval(next_deadline);
 #endif

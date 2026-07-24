@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run and summarize repeated FreeRTOS bare-QEMU benchmark rounds."""
+"""Run and summarize repeated FreeRTOS bare-QEMU benchmark rounds (GICv3 version)."""
 
 from __future__ import annotations
 
@@ -18,6 +18,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DEFAULT_OUTDIR = ROOT / "bench-results"
 QEMU_MEM_BASE = "0x3f880000"
+
+# GICv3 configuration
+GIC_VERSION = 3
 
 METRIC_RE = re.compile(
     r"\[(?P<name>Task Switch|Preemption|IRQ Latency|Tick Delta|Sem Shuffle)\]\s+"
@@ -57,9 +60,9 @@ def ensure_dtb(dtb: Path, qemu: str) -> None:
         [
             qemu,
             "-M",
-            f"virt,dumpdtb={dtb}",
+            f"virt,gic-version={GIC_VERSION},dumpdtb={dtb}",
             "-cpu",
-            "cortex-a53",
+            "cortex-a72",
             "-nographic",
             "-smp",
             "1",
@@ -76,7 +79,7 @@ def build_binary() -> None:
     if result.returncode != 0:
         raise RuntimeError(result.stdout)
 
-    result = run_command(["make", f"MEM_BASE={QEMU_MEM_BASE}"])
+    result = run_command(["make", f"MEM_BASE={QEMU_MEM_BASE}", f"GIC_VERSION={GIC_VERSION}"])
     if result.returncode != 0:
         raise RuntimeError(result.stdout)
 
@@ -116,12 +119,13 @@ def parse_log(text: str, round_index: int) -> tuple[list[dict[str, int | str]], 
 
 def run_round(round_index: int, args: argparse.Namespace, outdir: Path) -> list[dict[str, int | str]]:
     log_path = outdir / "logs" / f"round-{round_index:03d}.log"
+    dtb_name = f"freertos-gicv{GIC_VERSION}.dtb"
     command = [
         args.qemu,
         "-M",
-        "virt",
+        f"virt,gic-version={GIC_VERSION}",
         "-cpu",
-        "cortex-a53",
+        "cortex-a72",
         "-nographic",
         "-smp",
         "1",
@@ -130,7 +134,7 @@ def run_round(round_index: int, args: argparse.Namespace, outdir: Path) -> list[
         "-kernel",
         str(ROOT / "freertos.qemu.bin"),
         "-dtb",
-        str(ROOT / "freertos.dtb"),
+        str(ROOT / dtb_name),
     ]
 
     print(f"[run] round {round_index}/{args.rounds}", flush=True)
@@ -273,20 +277,27 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--qemu", default="qemu-system-aarch64", help="QEMU executable")
     parser.add_argument("--skip-build", action="store_true", help="reuse existing freertos.qemu.bin")
     parser.add_argument("--no-plot", action="store_true", help="skip matplotlib charts")
+    parser.add_argument("--gic", type=int, choices=[2, 3], default=3, help="GIC version (2 or 3, default: 3)")
     return parser.parse_args()
 
 
 def main() -> int:
+    global GIC_VERSION
     args = parse_args()
+    GIC_VERSION = args.gic
+
     if args.rounds <= 0:
         print("rounds must be positive", file=sys.stderr)
         return 2
 
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    outdir = args.outdir or DEFAULT_OUTDIR / timestamp
+    outdir = args.outdir or DEFAULT_OUTDIR / f"gicv{GIC_VERSION}-{timestamp}"
     (outdir / "logs").mkdir(parents=True, exist_ok=True)
 
-    ensure_dtb(ROOT / "freertos.dtb", args.qemu)
+    print(f"Using GICv{GIC_VERSION}", flush=True)
+
+    dtb_path = ROOT / f"freertos-gicv{GIC_VERSION}.dtb"
+    ensure_dtb(dtb_path, args.qemu)
     if not args.skip_build:
         build_binary()
 

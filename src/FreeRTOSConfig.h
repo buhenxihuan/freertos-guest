@@ -6,9 +6,9 @@
 #define configUSE_IDLE_HOOK                     0
 #define configUSE_TICK_HOOK                     0
 #define configTICK_RATE_HZ                      100
-#define configMAX_PRIORITIES                    5
+#define configMAX_PRIORITIES                    32
 #define configMINIMAL_STACK_SIZE                256
-#define configTOTAL_HEAP_SIZE                   ( 64 * 1024 )
+#define configTOTAL_HEAP_SIZE                   ( 128 * 1024 )
 #define configMAX_TASK_NAME_LEN                 16
 #define configUSE_16_BIT_TICKS                  0
 #define configIDLE_SHOULD_YIELD                 1
@@ -31,7 +31,7 @@
 #define configINTERRUPT_CONTROLLER_BASE_ADDRESS         0x08000000UL
 #define configINTERRUPT_CONTROLLER_CPU_INTERFACE_OFFSET  0x00010000UL
 #define configUNIQUE_INTERRUPT_PRIORITIES                32
-#define configMAX_API_CALL_INTERRUPT_PRIORITY            18
+#define configMAX_API_CALL_INTERRUPT_PRIORITY            25
 
 /* Timer setup / clear — implemented in timer.c */
 void vSetupTickInterrupt(void);
@@ -59,7 +59,7 @@ void vAssertCalled(const char *file, int line);
 /* Include optional API functions */
 #define INCLUDE_vTaskDelay                  1
 #define INCLUDE_vTaskDelayUntil             0
-#define INCLUDE_vTaskDelete                 0
+#define INCLUDE_vTaskDelete                 1
 #define INCLUDE_xTaskGetSchedulerState      0
 #define INCLUDE_uxTaskPriorityGet           0
 #define INCLUDE_vTaskPrioritySet            0

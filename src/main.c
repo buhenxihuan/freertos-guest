@@ -307,7 +307,36 @@ static void vTaskControl(void *p)
     system_off();
 }
 
-/* ── Hooks & stubs ── */
+/* ── Entry ── */
+
+/* Rhealstone main entry - called from combined or standalone main */
+void rhealstone_main(void)
+{
+    uart_puts("\n[FreeRTOS] Rhealstone Benchmark Suite\n");
+
+    cntfrq = read_cntfrq();
+
+    xTaskCreate(vTaskControl, "Ctrl", 1024, NULL, 1, NULL);
+
+    vTaskStartScheduler();
+    /* Does not return */
+    for (;;)
+        __asm volatile ("wfi");
+}
+
+/* Standalone main (when not using combined entry) */
+#ifndef COMBINED_BENCHMARK
+int main(void)
+{
+    uart_init();
+    timer_init();
+    gic_init();
+
+    rhealstone_main();
+    return 0;
+}
+
+/* Hooks & stubs required by FreeRTOS */
 
 void vAssertCalled(const char *file, int line)
 {
@@ -326,21 +355,4 @@ void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
 
 void *malloc(size_t size) { (void)size; return 0; }
 void free(void *ptr) { (void)ptr; }
-
-/* ── Entry ── */
-
-int main(void)
-{
-    uart_init();
-    uart_puts("\n[FreeRTOS] Rhealstone Benchmark Suite\n");
-
-    cntfrq = read_cntfrq();
-    timer_init();
-    gic_init();
-
-    xTaskCreate(vTaskControl, "Ctrl", 1024, NULL, 1, NULL);
-
-    vTaskStartScheduler();
-    for (;;)
-        __asm volatile ("wfi");
-}
+#endif /* !COMBINED_BENCHMARK */
