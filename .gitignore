@@ -3,3 +3,17 @@
 /bench-results-kvmm
 *.bin
 *.elf
+/tm-results/*
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Generated benchmark result logs / reports
+*-result/
+benchmark-compare
+benchmark-comparison*.md
+qemu-freertos-test-result.md
+
+# Vendored upstream Thread-Metric repo (kept as a separate checkout)
+/thread-metric-benchmark/
