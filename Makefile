@@ -142,9 +142,11 @@ TM_OBJS := $(filter-out build/main.o,$(TM_OBJS))
 
 # Thread-Metric specific CFLAGS
 # TM_SEMIHOSTING: disable stdlib functions
-# TM_TEST_CYCLES=1: run 1 cycle (30s) then stop
-# TM_TEST_DURATION=10: 10 seconds per cycle (optional, default 30s)
-TM_CFLAGS := $(CFLAGS) -DTM_SEMIHOSTING -DTM_TEST_CYCLES=1
+# TM_TEST_CYCLES=1: run 1 cycle then stop
+# TM_TEST_DURATION=N: seconds per test (default 30, the upstream default).
+#   Override on the command line, e.g.  make tm_all_in_one TM_TEST_DURATION=5
+TM_TEST_DURATION ?= 30
+TM_CFLAGS := $(CFLAGS) -DTM_SEMIHOSTING -DTM_TEST_CYCLES=1 -DTM_TEST_DURATION=$(TM_TEST_DURATION)
 
 # Combined benchmark CFLAGS
 COMBINED_CFLAGS := $(CFLAGS) -DTM_SEMIHOSTING -DCOMBINED_BENCHMARK

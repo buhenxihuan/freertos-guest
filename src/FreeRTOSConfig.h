@@ -31,7 +31,7 @@
 #define configINTERRUPT_CONTROLLER_BASE_ADDRESS         0x08000000UL
 #define configINTERRUPT_CONTROLLER_CPU_INTERFACE_OFFSET  0x00010000UL
 #define configUNIQUE_INTERRUPT_PRIORITIES                32
-#define configMAX_API_CALL_INTERRUPT_PRIORITY            25
+#define configMAX_API_CALL_INTERRUPT_PRIORITY            18
 
 /* Timer setup / clear — implemented in timer.c */
 void vSetupTickInterrupt(void);

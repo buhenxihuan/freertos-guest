@@ -37,23 +37,13 @@ static void early_puts(const char *s)
 
 void main(void)
 {
-    early_puts("[BOOT] main() entered\n");
-
     uart_init();
-    early_puts("[BOOT] uart_init done\n");
-
     uart_puts("\n[FreeRTOS] Thread-Metric Benchmark Suite\n");
 
     timer_init();
-    early_puts("[BOOT] timer_init done\n");
-
     gic_init();
-    early_puts("[BOOT] gic_init done\n");
 
-    /* tm_main() calls tm_initialize() which starts the scheduler.
-     * It does not return.
-     */
-    early_puts("[BOOT] calling tm_main()\n");
+    /* tm_main() starts the scheduler and does not return. */
     tm_main();
 
     /* Should never reach here */

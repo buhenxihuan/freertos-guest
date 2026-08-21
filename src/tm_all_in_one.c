@@ -15,8 +15,9 @@
 #include "timer.h"
 #include "tm_api.h"
 
-/* Test duration in ticks (10 seconds per test) */
-#define TEST_DURATION_TICKS  pdMS_TO_TICKS(10000)
+/* Test duration follows the original Thread-Metric default (TM_TEST_DURATION,
+ * 30 s per test) — do not invent our own value. */
+#define TEST_DURATION_TICKS  pdMS_TO_TICKS(TM_TEST_DURATION * 1000)
 
 /* Iterations per test for throughput tests */
 #define TEST_ITERATIONS  100000
@@ -90,6 +91,43 @@ static void print_slong(long val)
     }
 }
 
+/* Counter accessors for the frequency probe.  CNTFRQ_EL0 reports the
+ * counter frequency; CNTVCT_EL0 is the virtual counter. */
+static inline uint64_t read_cntfrq(void)
+{
+    uint64_t v;
+    __asm volatile ("mrs %0, cntfrq_el0" : "=r"(v));
+    return v;
+}
+
+static inline uint64_t read_cntvct(void)
+{
+    uint64_t v;
+    __asm volatile ("mrs %0, cntvct_el0" : "=r"(v));
+    return v;
+}
+
+/* Power off the guest after the benchmark finishes.  Mirrors the
+ * system_off() in main.c: under kvmm use its hvc power-off hypercall,
+ * otherwise issue PSCI SYSTEM_OFF (0x84000008) via hvc + smc. */
+static void system_off(void)
+{
+#ifdef KVMM
+    register uint64_t x0 __asm("x0") = 0;
+    register uint64_t x1 __asm("x1") = 1;
+
+    __asm volatile ("hvc #0" : "+r"(x0), "+r"(x1) :: "memory");
+#else
+    register uint64_t x0 __asm("x0") = 0x84000008ULL;
+
+    __asm volatile ("hvc #0" : "+r"(x0) :: "memory");
+    __asm volatile ("smc #0" : "+r"(x0) :: "memory");
+#endif
+
+    for (;;)
+        __asm volatile ("wfi");
+}
+
 /* ═══════════════════════════════════════════════════════════════════
  * Test 1: Basic Single Thread Processing
  * ═══════════════════════════════════════════════════════════════════ */
@@ -102,24 +140,15 @@ static void basic_task(void *param)
     (void)param;
     unsigned long counter_snapshot;
 
-    uart_puts("  [basic_task] started\n");
-
     for (int i = 0; i < 1024; i++)
         basic_array[i] = 0;
 
-    uart_puts("  [basic_task] entering loop\n");
     while (test_running) {
         counter_snapshot = basic_counter;
         for (int i = 0; i < 1024; i++)
             basic_array[i] = (basic_array[i] + counter_snapshot) ^ basic_array[i];
         basic_counter++;
-        if (basic_counter % 100000 == 0) {
-            uart_puts("  [basic_task] count=");
-            print_ulong(basic_counter);
-            uart_puts("\n");
-        }
     }
-    uart_puts("  [basic_task] exiting\n");
     vTaskDelete(NULL);
 }
 
@@ -128,11 +157,8 @@ static void run_basic_processing(void)
     basic_counter = 0;
     test_running = 1;
 
-    uart_puts("  [debug] creating basic_task...\n");
     xTaskCreate(basic_task, "Basic", 512, NULL, 1, &test_task_handle);
-    uart_puts("  [debug] waiting 10s...\n");
     vTaskDelay(TEST_DURATION_TICKS);
-    uart_puts("  [debug] delay done, stopping task...\n");
     test_running = 0;
     vTaskDelay(pdMS_TO_TICKS(100)); /* Wait for task to delete itself */
 
@@ -491,9 +517,42 @@ static void control_task(void *param)
     uart_puts("\n========================================\n");
     uart_puts("  Thread-Metric All-in-One Benchmark\n");
     uart_puts("========================================\n");
-    uart_puts("  Duration per test: 10 seconds\n");
+    uart_puts("  Duration per test: ");
+    print_ulong(TM_TEST_DURATION);
+    uart_puts(" seconds\n");
     uart_puts("  Tests: 8\n");
     uart_puts("========================================\n");
+
+    /* ── Frequency probe ──
+     * Delays 100 ticks (nominal 1.000 s at 100 Hz) and prints how many
+     * CNTVCT counts elapsed.  Pair this with an EXTERNAL wall-clock
+     * measurement of the "start"→"end" lines below:
+     *   - vct_delta == cntfrq          ⟹ virtual counter & tick agree
+     *   - but external Δt ≠ 1.000 s    ⟹ CNTFRQ_EL0 ≠ counter's real rate
+     *                                    (the global frequency bug)
+     *   - vct_delta != cntfrq          ⟹ physical vs virtual counter
+     *                                    rate/offset divergence
+     * Note: a globally misreported CNTFRQ scales counter & tick equally,
+     * so this stays self-consistent -- only the external clock reveals it. */
+    {
+        uint64_t freq = read_cntfrq();
+        uint64_t t0, t1;
+
+        uart_puts("\n[FREQ-PROBE] cntfrq=");
+        print_ulong(freq);
+        uart_puts(" Hz, tick=");
+        print_ulong(configTICK_RATE_HZ);
+        uart_puts(" Hz\n");
+        uart_puts("[FREQ-PROBE] start: 100 ticks (nominal 1.000s)\n");
+        t0 = read_cntvct();
+        vTaskDelay(100);
+        t1 = read_cntvct();
+        uart_puts("[FREQ-PROBE] end: vct_delta=");
+        print_ulong(t1 - t0);
+        uart_puts(" (expect ");
+        print_ulong(freq);
+        uart_puts(")\n");
+    }
 
     for (int i = 0; i < NUM_TESTS; i++) {
         uart_puts("\n[");
@@ -511,9 +570,8 @@ static void control_task(void *param)
     uart_puts("  All tests completed!\n");
     uart_puts("========================================\n");
 
-    /* Halt */
-    for (;;)
-        __asm volatile("wfi");
+    /* All tests done — power off the guest so QEMU/kvmm exits. */
+    system_off();
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -522,25 +580,14 @@ static void control_task(void *param)
 
 void tm_main(void)
 {
-    BaseType_t ret;
-
-    uart_puts("[TM] tm_main() entered\n");
-
-    uart_puts("[TM] creating control_task...\n");
     /* Highest priority: control_task must always preempt the worker tasks
      * (max worker prio is 4) so each test ends on time instead of being
      * starved by non-blocking workers like the cooperative tasks. */
-    ret = xTaskCreate(control_task, "Ctrl", 1024, NULL,
-                      configMAX_PRIORITIES - 1, NULL);
-    uart_puts("[TM] xTaskCreate returned: ");
-    print_ulong(ret);
-    uart_puts("\n");
-
-    uart_puts("[TM] starting scheduler...\n");
+    xTaskCreate(control_task, "Ctrl", 1024, NULL,
+                configMAX_PRIORITIES - 1, NULL);
     vTaskStartScheduler();
 
     /* Should never reach here */
-    uart_puts("[TM] ERROR: scheduler returned!\n");
     for (;;)
         __asm volatile("wfi");
 }
